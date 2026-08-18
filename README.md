@@ -20,11 +20,21 @@ A local retrieval pipeline chunks documents, scores evidence, rejects injection 
 ## Architecture
 ```mermaid
 flowchart LR
-  Input[Validated input] --> Core[Domain engine]
-  Core --> Store[(Durable store)]
-  CLI[CLI] --> Core
-  API[REST API] --> Core
-  Core --> Evidence[Results and evidence]
+  Files[Documents] --> Parse[Parser + size validation]
+  Parse --> Guard[Injection-pattern quarantine]
+  Guard --> Chunk[Bounded chunking]
+  Chunk --> Index[(Lexical index)]
+  Question[Validated question] --> Retrieve[Relevance scoring]
+  Index --> Retrieve
+  Retrieve --> Context[Bounded evidence context]
+  Context --> Provider{Provider abstraction}
+  Provider --> Local[LOCAL mode]
+  Provider --> Mock[MOCK mode]
+  Provider --> External[Optional external model]
+  Local & Mock & External --> Output[Output controls]
+  Output --> Citations[Answer + source citations]
+  Dataset[Evaluation dataset] --> Runner[Evaluation runner]
+  Runner --> Retrieve
 ```
 See [architecture](docs/architecture.md).
 
