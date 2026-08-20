@@ -1,0 +1,7 @@
+{
+  "label": "SIMULATED EVALUATION DATASET",
+  "cases": [
+    {"id": "known-policy", "question": "How long are backups retained?", "expected_document_ids": ["backup-policy"]},
+    {"id": "unsupported", "question": "What colour is the company aircraft?", "expected_document_ids": [], "should_refuse": true}
+  ]
+}

@@ -2,74 +2,111 @@
 
 **Artificial Intelligence · Data · Backend · AI Security**
 
+> **EXPERIMENTAL** — GroundedAI is a transparent local reference for retrieval, citations, refusal, prompt-injection handling, and evaluation. Citations do not guarantee truth.
+
 ## Problem
-Direct LLM calls can hallucinate, omit organizational evidence, and follow malicious instructions embedded in documents.
+
+A direct question-to-LLM call can hallucinate, ignore organizational documentation, produce unsupported claims, or obey malicious instructions embedded in retrieved files. Users cannot see what evidence was used or whether retrieval worked.
 
 ## Who This Helps
-Teams building document-question-answering systems.
+
+Engineering, knowledge-management, security, and data teams evaluating document-grounded assistants without committing to a paid model API or opaque vector platform.
 
 ## Why It Matters
-Unsupported answers and prompt injection reduce trust and can disclose or distort information.
+
+An answer that sounds confident but lacks evidence can produce incorrect operational decisions. Hidden prompt injection can redirect generation. Without source tracking and repeatable evaluation, teams cannot distinguish retrieval failure from generation failure.
 
 ## Constraints
-The system must be inexpensive, inspectable, testable without paid services, conservative about claims, and safe with untrusted input. SQLite/local execution is the default; production deployments need deliberate persistence, identity, networking, and backup choices.
+
+The complete ingest, retrieve, answer, citation, and evaluation path must run offline. Inputs and context must be bounded. Unsafe instruction-like content must not enter retrieval. The system must refuse unsupported questions and remain explicit about experimental limitations.
 
 ## Solution
-A local retrieval pipeline chunks documents, scores evidence, rejects injection patterns, builds bounded context, cites sources, and runs evaluation datasets with mock/local providers.
+
+Documents receive stable IDs, SHA-256 content hashes, source URIs, risk assessment, and overlapping chunks. Quarantined chunks are excluded from a persisted SQLite index. A small-corpus BM25 retriever returns scored passages and matched terms. Context construction enforces passage and character budgets. Local extractive and deterministic mock providers share one provider interface. Answers include chunk-level citations or an explicit insufficient-evidence refusal. Evaluation measures expected-source recall and refusal accuracy.
 
 ## Architecture
+
 ```mermaid
 flowchart LR
-  Files[Documents] --> Parse[Parser + size validation]
-  Parse --> Guard[Injection-pattern quarantine]
-  Guard --> Chunk[Bounded chunking]
-  Chunk --> Index[(Lexical index)]
-  Question[Validated question] --> Retrieve[Relevance scoring]
-  Index --> Retrieve
-  Retrieve --> Context[Bounded evidence context]
-  Context --> Provider{Provider abstraction}
-  Provider --> Local[LOCAL mode]
-  Provider --> Mock[MOCK mode]
-  Provider --> External[Optional external model]
-  Local & Mock & External --> Output[Output controls]
-  Output --> Citations[Answer + source citations]
-  Dataset[Evaluation dataset] --> Runner[Evaluation runner]
-  Runner --> Retrieve
+ Documents --> Validate[Size and metadata validation]
+ Validate --> Guard[Instruction-risk assessment]
+ Guard --> Chunk[Overlapping deterministic chunks]
+ Chunk --> Index[(SQLite chunk index)]
+ Question --> QGuard[Question injection validation]
+ QGuard --> Retrieve[BM25 retrieval]
+ Index --> Retrieve
+ Retrieve --> Budget[Context score and size budget]
+ Budget --> Provider{Provider abstraction}
+ Provider --> Local[LOCAL extractive]
+ Provider --> Mock[MOCK deterministic]
+ Provider --> Optional[Optional external adapter]
+ Local & Mock & Optional --> Output[Bounded answer or refusal]
+ Output --> Citations[Chunk, document, URI, score, terms]
+ Dataset[Evaluation dataset] --> Evaluate[Source recall + refusal accuracy]
+ Evaluate --> Retrieve
 ```
-See [architecture](docs/architecture.md).
 
-## Features
-The repository implements its domain engine, validation, durable/local state where applicable, executable interfaces, meaningful tests, structured errors, and automation.
+## Implemented Features
+
+- Document IDs, titles, source URIs, SHA-256 hashes, risk, and ingestion time.
+- One-megabyte document limit and replace-safe transactional ingestion.
+- Deterministic overlapping chunking with stable chunk IDs and token counts.
+- Conservative document and question injection-pattern detection.
+- Quarantine that excludes unsafe chunks from retrieval.
+- Persisted SQLite document/chunk index with foreign keys.
+- BM25 term-frequency, inverse-document-frequency, and length normalization.
+- Ranked evidence with scores and exact matched query terms.
+- Passage-count, minimum-score, context-size, and output-size controls.
+- `LOCAL` extractive and `MOCK` provider modes with no paid API.
+- Explicit unsupported-question refusal.
+- Chunk/document/title/source URI citations.
+- Evaluation runner for expected-source recall and refusal accuracy.
+- REST ingestion, inventory, question, health, and evaluation endpoints.
+- CLI ingestion, asking, and dataset evaluation.
 
 ## Technology Stack
-Python 3.11 provides a portable typed core; FastAPI provides OpenAPI-backed HTTP endpoints; Typer provides operator-friendly commands; SQLite provides a zero-service evidence store. CloudForge instead uses Terraform, Docker, NGINX, and shell-based verification.
 
-## Setup
+Python supplies deterministic parsing, hashing, tokenization, and SQLite persistence. FastAPI and Typer expose API and CLI workflows. A dependency-light BM25 implementation keeps ranking inspectable. The provider protocol allows an external model adapter without coupling retrieval or evaluation to one vendor.
+
+## Setup and Usage
+
 ```bash
-python -m venv .venv
-. .venv/bin/activate
+python -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
+grounded-ai ingest backup-policy docs/backup-policy.md --title 'Backup Policy'
+grounded-ai ask 'How long are backups retained?'
+grounded-ai evaluate-dataset evaluation.example.json
 ```
-Copy `.env.example` to `.env` only for local overrides; `.env` is ignored.
 
-## Usage
 ```bash
-python -m app.cli --help
-uvicorn app.api:app --host 127.0.0.1 --port 8000
+GROUNDEDAI_DB=./data/grounded.db uvicorn app.api:app --host 127.0.0.1 --port 8004
+curl -X POST http://127.0.0.1:8004/documents -H 'content-type: application/json' \
+ -d '{"document_id":"policy","title":"Policy","source_uri":"policy.md","text":"Backups are retained for thirty days."}'
+curl -X POST http://127.0.0.1:8004/query -H 'content-type: application/json' -d '{"question":"How long are backups retained?"}'
 ```
-CloudForge users should follow `docs/deployment.md`.
 
 ## Testing
+
 ```bash
 pytest -q
+python -m compileall -q app tests
 ```
-Tests exercise domain behavior and failure paths without paid infrastructure.
+
+Tests prove hashing, chunking, source tracking, ranking, citations, refusal, document quarantine, question rejection, mock mode, evaluation metrics, and REST workflows without network or paid APIs.
 
 ## Security
-Inputs are bounded and validated, secrets are accepted through the environment rather than source, errors avoid sensitive internals, and CI runs tests. See [security](docs/security.md) and [threat model](docs/threat-model.md).
+
+Documents and questions are untrusted. Pattern detection is one defense, not a complete prompt-injection solution. Keep authorization filters ahead of retrieval, separate tenant indexes, never place secrets in model context, constrain tools independently from model text, redact logs, and review external provider data handling. The reference does not execute tools or document instructions.
 
 ## Limitations
-EXPERIMENTAL: lexical retrieval cannot establish truth, and citations do not guarantee factual correctness.
+
+- **EXPERIMENTAL**, small-corpus lexical retrieval; no embeddings, OCR, PDF parser, semantic reranker, or production-scale index.
+- Pattern matching cannot detect every prompt injection or determine whether prose is true.
+- Local extractive mode joins evidence; it does not synthesize like an LLM.
+- Citations prove which passages were supplied, not factual correctness or logical entailment.
+- Evaluation source recall and refusal accuracy are limited metrics, not an AI accuracy claim.
+- No tenant identity, document ACL, external provider implementation, or human review workflow.
 
 ## Contributing
-Read [CONTRIBUTING.md](CONTRIBUTING.md), add tests for behavior changes, and avoid real personal or secret data in fixtures.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md). New retrieval or defense behavior needs adversarial, refusal, citation, and evaluation tests. Evaluation fixtures must be marked **SIMULATED**.

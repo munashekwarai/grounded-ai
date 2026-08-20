@@ -1,3 +1,12 @@
-# Deployment
+# GroundedAI Deployment
 
-Create an isolated runtime, install pinned dependencies from the project metadata, configure environment values outside version control, run tests, then start the documented service behind a TLS reverse proxy. Restrict the listener and database to required principals, collect structured logs, monitor health, and test encrypted backup restoration before relying on the service. Roll back by deploying the preceding immutable revision and restoring only schema-compatible data.
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -e '.[dev]'
+GROUNDEDAI_DB=/var/lib/grounded-ai/index.db GROUNDEDAI_MODE=LOCAL \
+ uvicorn app.api:app --host 127.0.0.1 --port 8004
+```
+
+Or run `docker compose up --build -d`. The reference binds on loopback and uses a non-root, read-only container with a data volume. Add TLS, authentication, authorization, quotas, and per-tenant storage before remote or multi-user use.
+
+Back up SQLite with its online backup API or stop writers. A restore test must verify document hashes, chunk counts, a known ranked query, a refusal case, and evaluation metrics. External-provider adapters require separate secrets, egress restrictions, retry/cost controls, and data-processing review.

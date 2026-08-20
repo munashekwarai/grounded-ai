@@ -1,41 +1,29 @@
 # GroundedAI Architecture
 
-## System context
-
-GroundedAI separates ingestion from answering. Documents are size-checked, split into bounded chunks, and quarantined when they contain known instruction-like patterns. Safe chunks enter a lexical index. At query time, relevance scoring selects evidence and constructs a bounded context for a provider abstraction supporting local, mock, or optional external generation. Output controls cap responses and attach chunk-level sources. The evaluation runner reuses retrieval to measure expected-source recall.
-
-## Component diagram
+GroundedAI separates four questions: may this content enter the index, which passages match, how much evidence may enter context, and can the answer be supported. Provider code never controls ingestion, retrieval, citations, or evaluation.
 
 ```mermaid
-flowchart LR
-  Files[Documents] --> Parse[Parser + size validation]
-  Parse --> Guard[Injection-pattern quarantine]
-  Guard --> Chunk[Bounded chunking]
-  Chunk --> Index[(Lexical index)]
-  Question[Validated question] --> Retrieve[Relevance scoring]
-  Index --> Retrieve
-  Retrieve --> Context[Bounded evidence context]
-  Context --> Provider{Provider abstraction}
-  Provider --> Local[LOCAL mode]
-  Provider --> Mock[MOCK mode]
-  Provider --> External[Optional external model]
-  Local & Mock & External --> Output[Output controls]
-  Output --> Citations[Answer + source citations]
-  Dataset[Evaluation dataset] --> Runner[Evaluation runner]
-  Runner --> Retrieve
+sequenceDiagram
+ participant U as User
+ participant S as Grounded service
+ participant G as Input guard
+ participant R as BM25 retriever
+ participant P as Provider
+ U->>S: question
+ S->>G: validate length and instruction patterns
+ G-->>S: accepted or rejected
+ S->>R: ranked search
+ R-->>S: chunks, scores, matched terms
+ S->>S: minimum score + context budget
+ alt no relevant evidence
+  S-->>U: explicit refusal
+ else evidence available
+  S->>P: question + bounded evidence
+  P-->>S: candidate answer
+  S-->>U: bounded answer + source citations
+ end
 ```
 
-## Data and control flow
+Documents and chunks persist separately. Re-ingesting a stable document ID transactionally replaces its prior chunks. Quarantined chunks remain visible in ingestion counts but are excluded from normal retrieval. BM25 combines term frequency, corpus rarity, and chunk-length normalization; stable chunk IDs break score ties deterministically.
 
-The solid arrows show runtime data or control flow. Dotted arrows, where present, describe policy rather than runtime connectivity. Domain decisions remain independent of CLI and HTTP delivery so they can be tested without binding sockets or paid services. Inputs are validated before persistence or outbound I/O, and evidence is retained at the point where the system makes an operational decision.
-
-## Trust boundaries
-
-1. **External input boundary:** network targets, telemetry, identity requests, documents, logs, or field records are untrusted.
-2. **Domain boundary:** validated values enter deterministic policy and state-transition logic.
-3. **Persistence boundary:** parameterized or structured writes protect stored operational evidence.
-4. **Operator boundary:** alerts, conflict choices, infrastructure deployment, and other consequential actions remain explicit operator responsibilities.
-
-## Failure behavior
-
-Adapters return explicit errors or states rather than manufacturing successful results. Timeouts and unavailable dependencies affect only the relevant operation. The limitations documented in the README define what cannot be inferred from the available evidence.
+An external provider can implement the provider protocol, but must receive only already-authorized bounded evidence and return text only. It must not gain index, filesystem, network-tool, or secret access through this interface.
